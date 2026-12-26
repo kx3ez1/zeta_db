@@ -1,0 +1,1901 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ZetaDB HTTP API",
+    "version": "1.1.0",
+    "description": "ZetaDB is a lightweight, high-performance, coroutine-based in-memory key-value database with Write-Ahead Logging (WAL) for crash safety. This spec describes its built-in HTTP interface: key-value CRUD, bulk operations, key queries, stats, and Prometheus metrics.\n\nAll JSON responses follow a unified schema: `{status, code, data, error}`. Structured errors either carry a flat `message` field or a nested `error: {message, details}` object (see the individual responses).\n\nAuthentication is optional and enabled server-side via `ENABLE_AUTH=1`. When enabled, every request must present the pre-shared API key via the `X-API-Key` header or an `Authorization: Bearer <key>` header. Alternatively, ZetaDB may be published behind an authenticating reverse proxy that performs HTTP Basic auth at the edge; the server itself only validates the API key.",
+    "contact": {
+      "name": "ZetaDB",
+      "url": "https://github.com/"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "Local development server (default PORT=8080, configurable via environment)"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Service",
+      "description": "Service discovery and server metadata"
+    },
+    {
+      "name": "Key-Value",
+      "description": "CRUD operations on keys"
+    },
+    {
+      "name": "Bulk",
+      "description": "High-throughput batch operations"
+    },
+    {
+      "name": "Query",
+      "description": "Key search: substring, prefix, suffix, wildcard"
+    },
+    {
+      "name": "Monitoring",
+      "description": "Database statistics and Prometheus metrics"
+    }
+  ],
+  "security": [
+    {
+      "ApiKeyAuth": []
+    },
+    {
+      "BearerAuth": []
+    },
+    {
+      "BasicAuth": []
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Service info",
+        "description": "Returns server metadata (name, version, description) and a list of all available endpoints. Useful for service discovery.",
+        "operationId": "getServiceInfo",
+        "responses": {
+          "200": {
+            "description": "Server metadata and endpoint directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ServiceInfo"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "name": "ZetaDB",
+                    "version": "1.1.0",
+                    "description": "Lightweight, high-performance coroutine-based key-value database",
+                    "endpoints": [
+                      {
+                        "path": "/<key>",
+                        "methods": [
+                          "GET",
+                          "POST",
+                          "PUT",
+                          "DELETE"
+                        ],
+                        "description": "CRUD operations on keys"
+                      },
+                      {
+                        "path": "/exists/<key>",
+                        "methods": [
+                          "GET"
+                        ],
+                        "description": "Check if a key exists"
+                      },
+                      {
+                        "path": "/query",
+                        "methods": [
+                          "GET"
+                        ],
+                        "description": "Search keys with prefix, suffix, substring, or wildcard queries"
+                      },
+                      {
+                        "path": "/bulk/get",
+                        "methods": [
+                          "POST"
+                        ],
+                        "description": "Retrieve multiple keys in a single request"
+                      },
+                      {
+                        "path": "/bulk/put",
+                        "methods": [
+                          "POST"
+                        ],
+                        "description": "Insert or update multiple keys in a single request"
+                      },
+                      {
+                        "path": "/bulk/delete",
+                        "methods": [
+                          "POST"
+                        ],
+                        "description": "Delete multiple keys in a single request"
+                      },
+                      {
+                        "path": "/stats",
+                        "methods": [
+                          "GET"
+                        ],
+                        "description": "Retrieve database statistics"
+                      },
+                      {
+                        "path": "/metrics",
+                        "methods": [
+                          "GET"
+                        ],
+                        "description": "Retrieve Prometheus metrics"
+                      }
+                    ]
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          }
+        }
+      }
+    },
+    "/exists/{key}": {
+      "get": {
+        "tags": [
+          "Key-Value"
+        ],
+        "summary": "Check key existence",
+        "description": "Lightweight existence check that avoids reading or copying the value payload (up to ~2x faster than a full read). Returns 404 when the key does not exist.",
+        "operationId": "existsKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "exists": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "exists"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "key": "my_key",
+                    "exists": true
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/KeyNotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/query": {
+      "get": {
+        "tags": [
+          "Query"
+        ],
+        "summary": "Search keys",
+        "description": "Searches and filters keys using substring (default), prefix, suffix, or wildcard pattern matches. Value matches are not supported. The filter can be supplied via the path (`/query/<filter>`) or via the `q` or `filter` query parameters. The filter is URL-decoded (`%XX` escapes and `+` to space) and truncated to 255 characters. Wildcard patterns use shell-style (fnmatch) syntax: `*` (any sequence), `?` (any single character), `[...]` (character class). Result values are always returned as JSON strings regardless of the stored type.",
+        "operationId": "queryKeys",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Filter pattern (alternative to the `/query/<filter>` path form). Ignored when the path form is used.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Filter pattern (alias of `q`). Ignored when `q` is present.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "$ref": "#/components/parameters/QueryType"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of matching keys with their values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/QueryResult"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "total": 12,
+                    "limit": 5,
+                    "offset": 0,
+                    "truncated": false,
+                    "results": [
+                      {
+                        "key": "user_1",
+                        "value": "alice"
+                      },
+                      {
+                        "key": "user_2",
+                        "value": "bob"
+                      }
+                    ]
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/query/{filter}": {
+      "get": {
+        "tags": [
+          "Query"
+        ],
+        "summary": "Search keys (path filter)",
+        "description": "Equivalent to `GET /query?q=<filter>`. The filter is URL-decoded and truncated to 255 characters.",
+        "operationId": "queryKeysByPath",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "path",
+            "required": true,
+            "description": "Filter pattern to match against keys.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "$ref": "#/components/parameters/QueryType"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of matching keys with their values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/QueryResult"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/bulk/get": {
+      "post": {
+        "tags": [
+          "Bulk"
+        ],
+        "summary": "Bulk read",
+        "description": "Retrieves values and metadata for a batch of keys in a single request. Non-string entries in `keys` are silently skipped. Missing keys produce per-key error entries; the overall request still succeeds.",
+        "operationId": "bulkGet",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkGetRequest"
+              },
+              "example": {
+                "keys": [
+                  "user_101",
+                  "user_102",
+                  "non_existent"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-key results (successes include value metadata; misses include an error entry)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/BulkGetResultItem"
+                              }
+                            }
+                          },
+                          "required": [
+                            "results"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "results": [
+                      {
+                        "key": "user_101",
+                        "status": "success",
+                        "version": 105,
+                        "type": "VAL_STRING",
+                        "value": "Alice"
+                      },
+                      {
+                        "key": "user_102",
+                        "status": "success",
+                        "version": 42,
+                        "type": "VAL_INT",
+                        "value": 12345
+                      },
+                      {
+                        "key": "non_existent",
+                        "status": "error",
+                        "code": "KEY_NOT_FOUND",
+                        "message": "key not found"
+                      }
+                    ]
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/bulk/put": {
+      "post": {
+        "tags": [
+          "Bulk"
+        ],
+        "summary": "Bulk write",
+        "description": "Writes or updates multiple key-value pairs in a single request. Non-existing keys are created; existing keys are updated. Items missing `key` or `value` are silently skipped; failed writes return a per-item `WRITE_FAILED` error entry.",
+        "operationId": "bulkPut",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkPutRequest"
+              },
+              "example": {
+                "writes": [
+                  {
+                    "key": "user_101",
+                    "value": "Alice Updated"
+                  },
+                  {
+                    "key": "user_103",
+                    "type": "VAL_INT",
+                    "value": 999
+                  },
+                  {
+                    "key": "user_104",
+                    "value": {
+                      "role": "admin",
+                      "active": true
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-key write results with the new version numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/BulkWriteResultItem"
+                              }
+                            }
+                          },
+                          "required": [
+                            "results"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "results": [
+                      {
+                        "key": "user_101",
+                        "status": "success",
+                        "version": 106
+                      },
+                      {
+                        "key": "user_103",
+                        "status": "success",
+                        "version": 1
+                      },
+                      {
+                        "key": "user_104",
+                        "status": "success",
+                        "version": 1
+                      }
+                    ]
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/bulk/delete": {
+      "post": {
+        "tags": [
+          "Bulk"
+        ],
+        "summary": "Bulk delete",
+        "description": "Deletes multiple keys in a single batch. Non-string entries in `keys` are silently skipped. Missing keys produce per-key `KEY_NOT_FOUND` entries; failed deletions return a per-item `DELETE_FAILED` error entry.",
+        "operationId": "bulkDelete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkKeysRequest"
+              },
+              "example": {
+                "keys": [
+                  "user_101",
+                  "non_existent"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-key deletion results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "results": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/BulkDeleteResultItem"
+                              }
+                            }
+                          },
+                          "required": [
+                            "results"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "results": [
+                      {
+                        "key": "user_101",
+                        "status": "success"
+                      },
+                      {
+                        "key": "non_existent",
+                        "status": "error",
+                        "code": "KEY_NOT_FOUND",
+                        "message": "key not found"
+                      }
+                    ]
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/stats": {
+      "get": {
+        "tags": [
+          "Monitoring"
+        ],
+        "summary": "Database statistics",
+        "description": "Retrieves global database statistics.",
+        "operationId": "getStats",
+        "responses": {
+          "200": {
+            "description": "Global database statistics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StatsData"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "total_keys": 4200,
+                    "memory_bytes": 1048576,
+                    "cas_conflicts": 14
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Monitoring"
+        ],
+        "summary": "Prometheus metrics",
+        "description": "Exposes real-time engine statistics in the Prometheus text format (`text/plain; version=0.0.4`): operation counters (gets, get misses, puts, deletes, CAS success/conflicts), active key count, total value bytes, and per-shard key gauges for the 16 shards.",
+        "operationId": "getMetrics",
+        "responses": {
+          "200": {
+            "description": "Metrics in Prometheus text exposition format",
+            "content": {
+              "text/plain; version=0.0.4": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "# HELP zeta_db_gets_total Total number of GET operations.\n# TYPE zeta_db_gets_total counter\nzeta_db_gets_total 1520\n\n# HELP zeta_db_keys_active Number of active keys in the database.\n# TYPE zeta_db_keys_active gauge\nzeta_db_keys_active 500\n\n# HELP zeta_db_shard_keys Number of keys in a specific shard.\n# TYPE zeta_db_shard_keys gauge\nzeta_db_shard_keys{shard=\"0\"} 32\nzeta_db_shard_keys{shard=\"1\"} 28\n"
+              }
+            }
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          }
+        }
+      }
+    },
+    "/{key}": {
+      "description": "Key-value CRUD catch-all. Literal paths (/stats, /metrics, /query, /exists/<key>, /bulk/*) take precedence over this template.",
+      "get": {
+        "tags": [
+          "Key-Value"
+        ],
+        "summary": "Read key",
+        "description": "Retrieves the value and version for the specified key. Also supports the legacy `?delete=true` query-parameter form to delete the key (kept for compatibility; do not expose unauthenticated to the public internet - crawlers and link prefetchers may follow GET links). Prefer the DELETE verb.",
+        "operationId": "readKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyPath"
+          },
+          {
+            "name": "delete",
+            "in": "query",
+            "description": "Compatibility form: set to `true` to delete the key via GET. Prefer the DELETE verb.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Value and version for the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StoredValue"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "string": {
+                    "value": {
+                      "status": "success",
+                      "code": "OK",
+                      "data": {
+                        "version": 105,
+                        "type": "VAL_STRING",
+                        "value": "Hello Database"
+                      },
+                      "error": null
+                    }
+                  },
+                  "jsonBlob": {
+                    "value": {
+                      "status": "success",
+                      "code": "OK",
+                      "data": {
+                        "version": 7,
+                        "type": "VAL_JSON_BLOB",
+                        "value": {
+                          "name": "ZetaDB",
+                          "status": "active"
+                        }
+                      },
+                      "error": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestPlaintext"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/KeyNotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Key-Value"
+        ],
+        "summary": "Write key",
+        "description": "Creates or updates the value for the specified key. `POST` and `PUT` are equivalent. The value type is auto-detected (a body starting with `{` or `[` is parsed as JSON), or forced via the `type` query parameter. Supports Compare-And-Swap via the `expected_version` parameter.",
+        "operationId": "writeKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyPath"
+          },
+          {
+            "$ref": "#/components/parameters/ValueType"
+          },
+          {
+            "$ref": "#/components/parameters/Cas"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Raw value payload. Plain text is stored as VAL_STRING; a JSON object/array body is stored as VAL_JSON_BLOB; with `type=int`/`type=VAL_INT` the body must be a valid signed 32-bit integer.",
+          "content": {
+            "application/json": {
+              "schema": {},
+              "example": {
+                "name": "ZetaDB",
+                "status": "active"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              },
+              "example": "12345"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Write acknowledged; returns the new version. `requested_version` echoes the expected version supplied via `expected_version`/`version` (0 for non-CAS writes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessEnvelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "New version of the key after the write."
+                            },
+                            "requested_version": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "Version expected by the client (0 for non-CAS writes)."
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "requested_version"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": {
+                    "version": 105,
+                    "requested_version": 104
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request: invalid JSON body, invalid/out-of-range integer (with `type=int`), malformed `cas`/`expected_version` parameter, or key longer than 255 characters. See the error schema for the specific `code` (`INVALID_JSON`, `INVALID_INTEGER`, `KEY_TOO_LONG`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlatError"
+                },
+                "examples": {
+                  "invalidJson": {
+                    "value": {
+                      "status": "error",
+                      "code": "INVALID_JSON",
+                      "message": "invalid json"
+                    }
+                  },
+                  "invalidInteger": {
+                    "value": {
+                      "status": "error",
+                      "code": "INVALID_INTEGER",
+                      "message": "integer overflow, allowed ranges [-2147483648, 2147483647]"
+                    }
+                  },
+                  "keyTooLong": {
+                    "value": {
+                      "status": "error",
+                      "code": "KEY_TOO_LONG",
+                      "message": "key length exceeds maximum limit of 255 characters"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "412": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "413": {
+            "$ref": "#/components/responses/ValueTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Key-Value"
+        ],
+        "summary": "Write key (PUT alias)",
+        "description": "Identical to `POST /{key}`.",
+        "operationId": "replaceKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyPath"
+          },
+          {
+            "$ref": "#/components/parameters/ValueType"
+          },
+          {
+            "$ref": "#/components/parameters/Cas"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "requestBody": {
+          "description": "Raw value payload (same semantics as POST).",
+          "content": {
+            "application/json": {
+              "schema": {}
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WriteSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/WriteBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "412": {
+            "$ref": "#/components/responses/VersionMismatch"
+          },
+          "413": {
+            "$ref": "#/components/responses/ValueTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Key-Value"
+        ],
+        "summary": "Delete key",
+        "description": "Deletes the key. Returns 404 if the key does not exist.",
+        "operationId": "deleteKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Key deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "status": "success",
+                  "code": "OK",
+                  "data": null,
+                  "error": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/KeyNotFound"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Pre-shared API key. Only enforced when the server is started with ENABLE_AUTH enabled."
+      },
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Alternative to X-API-Key: `Authorization: Bearer <api-key>`. Only enforced when ENABLE_AUTH is enabled."
+      },
+      "BasicAuth": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "HTTP Basic authentication (`Authorization: Basic <base64(user:password)>`). Not validated by the ZetaDB server itself: use this when ZetaDB is published behind an authenticating reverse proxy (nginx, Envoy, Traefik, Caddy, ...) that checks credentials and forwards requests to the database. In that setup the proxy strips or replaces the Authorization header, or injects the API key, before traffic reaches ZetaDB."
+      }
+    },
+    "parameters": {
+      "KeyPath": {
+        "name": "key",
+        "in": "path",
+        "required": true,
+        "description": "The key to operate on (maximum 255 characters).",
+        "schema": {
+          "type": "string",
+          "maxLength": 255
+        }
+      },
+      "QueryType": {
+        "name": "type",
+        "in": "query",
+        "description": "Search method to perform.",
+        "schema": {
+          "type": "string",
+          "default": "substring",
+          "enum": [
+            "substring",
+            "prefix",
+            "suffix",
+            "wildcard"
+          ]
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum number of results to return.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "default": 10,
+          "minimum": 0
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "Number of results to skip.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "ValueType": {
+        "name": "type",
+        "in": "query",
+        "description": "Manually override the value type. `VAL_INT` (or `int`) forces integer parsing of the body; without it, JSON bodies (starting with `{` or `[`) are stored as VAL_JSON_BLOB and everything else as VAL_STRING.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Cas": {
+        "name": "cas",
+        "in": "query",
+        "description": "Optional boolean flag for Compare-And-Swap (`cas=true`/`cas=1` enables, `cas=false`/`cas=0` disables). Integer versions are not accepted here; use `expected_version` instead.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ExpectedVersion": {
+        "name": "expected_version",
+        "in": "query",
+        "description": "Expected current version for a Compare-And-Swap write. Passing this parameter enables CAS mode; `expected_version=0` means create-only. On mismatch the server returns 412 VERSION_MISMATCH.",
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "Version": {
+        "name": "version",
+        "in": "query",
+        "description": "Deprecated alias for `expected_version`.",
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "schemas": {
+      "SuccessEnvelope": {
+        "type": "object",
+        "description": "Global unified response schema for successful operations.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "OK"
+            ]
+          },
+          "data": {
+            "description": "Endpoint-specific payload; `null` where no data is returned."
+          },
+          "error": {
+            "description": "Always null in success responses.",
+            "nullable": true
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "error"
+        ]
+      },
+      "ValueType": {
+        "type": "string",
+        "description": "Stored value type, reported in response metadata.",
+        "enum": [
+          "VAL_STRING",
+          "VAL_INT",
+          "VAL_JSON_BLOB"
+        ]
+      },
+      "StoredValue": {
+        "type": "object",
+        "description": "A stored value with its OCC version. `value` is a string for VAL_STRING, a number for VAL_INT, and a parsed JSON value for VAL_JSON_BLOB.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic version used for optimistic concurrency (CAS)."
+          },
+          "type": {
+            "$ref": "#/components/schemas/ValueType"
+          },
+          "value": {
+            "description": "The stored value. Strings for VAL_STRING, numbers for VAL_INT, JSON structures for VAL_JSON_BLOB."
+          }
+        },
+        "required": [
+          "version",
+          "type",
+          "value"
+        ]
+      },
+      "ServiceInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "ZetaDB"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.1.0"
+          },
+          "description": {
+            "type": "string"
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "methods": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "methods",
+                "description"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "description",
+          "endpoints"
+        ]
+      },
+      "StatsData": {
+        "type": "object",
+        "description": "Global database statistics.",
+        "properties": {
+          "total_keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of active keys in the database."
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total memory size of active values in bytes."
+          },
+          "cas_conflicts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of CAS version conflicts."
+          }
+        },
+        "required": [
+          "total_keys",
+          "memory_bytes",
+          "cas_conflicts"
+        ]
+      },
+      "QueryResult": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of matching keys found (before pagination)."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the result buffer hit MAX_QUERY_BUF_SIZE and results were cut short."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Always serialized as a string, regardless of the stored type."
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ]
+            }
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "truncated",
+          "results"
+        ]
+      },
+      "BulkGetRequest": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "description": "Keys to retrieve. Non-string entries are silently skipped.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "BulkKeysRequest": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "description": "Keys to delete. Non-string entries are silently skipped.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "BulkPutRequest": {
+        "type": "object",
+        "properties": {
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "value": {
+                  "description": "String, number, object, or array."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Optional type override. Accepted: VAL_INT (or int), VAL_JSON_BLOB (or json), VAL_STRING. Omitted: auto-detected (object/array -> VAL_JSON_BLOB, number -> VAL_INT, else VAL_STRING)."
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ]
+            }
+          }
+        },
+        "required": [
+          "writes"
+        ]
+      },
+      "BulkGetResultItem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Successful read.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "success"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "$ref": "#/components/schemas/ValueType"
+              },
+              "value": {}
+            },
+            "required": [
+              "key",
+              "status",
+              "version",
+              "type",
+              "value"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "Per-key failure (e.g. KEY_NOT_FOUND).",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "KEY_NOT_FOUND",
+                  "KEY_TOO_LONG"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "status",
+              "code"
+            ]
+          }
+        ]
+      },
+      "BulkWriteResultItem": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "success"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "New version after the write."
+              }
+            },
+            "required": [
+              "key",
+              "status",
+              "version"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "Failed write.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "KEY_TOO_LONG",
+                  "INVALID_INTEGER",
+                  "WRITE_FAILED"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "status",
+              "code"
+            ]
+          }
+        ]
+      },
+      "BulkDeleteResultItem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "success"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "Per-key failure (KEY_NOT_FOUND or DELETE_FAILED).",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "KEY_NOT_FOUND",
+                  "DELETE_FAILED",
+                  "KEY_TOO_LONG"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "status",
+              "code"
+            ]
+          }
+        ]
+      },
+      "FlatError": {
+        "type": "object",
+        "description": "Structured error with a flat message field (used by INVALID_JSON, INVALID_INTEGER, KEY_TOO_LONG, UNAUTHORIZED, VALUE_TOO_LARGE, LENGTH_REQUIRED, INTERNAL_SERVER_ERROR).",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "examples": [
+              "INVALID_JSON",
+              "INVALID_INTEGER",
+              "KEY_TOO_LONG",
+              "UNAUTHORIZED",
+              "VALUE_TOO_LARGE",
+              "LENGTH_REQUIRED",
+              "INTERNAL_SERVER_ERROR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "message"
+        ]
+      },
+      "DetailedError": {
+        "type": "object",
+        "description": "Error carrying a nested error object (KEY_NOT_FOUND, VERSION_MISMATCH).",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "KEY_NOT_FOUND",
+              "VERSION_MISMATCH"
+            ]
+          },
+          "data": {
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "description": "Present on VERSION_MISMATCH only.",
+                    "properties": {
+                      "current_version": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "requested_version": {
+                        "type": "integer",
+                        "format": "int64"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "details"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "code",
+          "data",
+          "error"
+        ]
+      }
+    },
+    "responses": {
+      "WriteSuccess": {
+        "description": "Write acknowledged; returns the new version and the echoed CAS version (0 for non-CAS writes).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "requested_version": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "requested_version"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "status": "success",
+              "code": "OK",
+              "data": {
+                "version": 105,
+                "requested_version": 104
+              },
+              "error": null
+            }
+          }
+        }
+      },
+      "WriteBadRequest": {
+        "description": "Bad request on write: invalid JSON body, invalid/out-of-range integer (with type=int), key longer than 255 characters, or an unreadable body.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FlatError"
+            },
+            "examples": {
+              "invalidJson": {
+                "value": {
+                  "status": "error",
+                  "code": "INVALID_JSON",
+                  "message": "invalid json"
+                }
+              },
+              "invalidInteger": {
+                "value": {
+                  "status": "error",
+                  "code": "INVALID_INTEGER",
+                  "message": "integer overflow, allowed ranges [-2147483648, 2147483647]"
+                }
+              },
+              "keyTooLong": {
+                "value": {
+                  "status": "error",
+                  "code": "KEY_TOO_LONG",
+                  "message": "key length exceeds maximum limit of 255 characters"
+                }
+              },
+              "plainBadRequest": {
+                "value": "Bad Request"
+              }
+            }
+          }
+        }
+      },
+      "KeyNotFound": {
+        "description": "Key does not exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DetailedError"
+            },
+            "example": {
+              "status": "error",
+              "code": "KEY_NOT_FOUND",
+              "data": null,
+              "error": {
+                "message": "key not found",
+                "details": null
+              }
+            }
+          }
+        }
+      },
+      "VersionMismatch": {
+        "description": "CAS precondition failed: the expected version does not match the live version.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DetailedError"
+            },
+            "example": {
+              "status": "error",
+              "code": "VERSION_MISMATCH",
+              "data": null,
+              "error": {
+                "message": "The version requested (104) does not match the current database live state.",
+                "details": {
+                  "current_version": 105,
+                  "requested_version": 104
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Authentication is enabled and the request did not provide a valid API key via `X-API-Key` or `Authorization: Bearer` (or, when auth is handled by a reverse proxy, valid Basic credentials at the proxy).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FlatError"
+            },
+            "example": {
+              "status": "error",
+              "code": "UNAUTHORIZED",
+              "message": "Unauthorized"
+            }
+          }
+        }
+      },
+      "ValueTooLarge": {
+        "description": "Payload exceeds the 16MB value limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FlatError"
+            },
+            "example": {
+              "status": "error",
+              "code": "VALUE_TOO_LARGE",
+              "message": "value length exceeds maximum limit of 16MB"
+            }
+          }
+        }
+      },
+      "LengthRequired": {
+        "description": "Chunked transfer encoding is not supported; send a plain body with Content-Length.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FlatError"
+            },
+            "example": {
+              "status": "error",
+              "code": "LENGTH_REQUIRED",
+              "message": "Content-Length required; chunked transfer encoding is not supported"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Internal failure: OOM while building query results, or a write could not be persisted to the WAL. `message` may be `Internal Server Error`, `write failed`, or `conditional write failed`.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FlatError"
+            },
+            "example": {
+              "status": "error",
+              "code": "INTERNAL_SERVER_ERROR",
+              "message": "Internal Server Error"
+            }
+          }
+        }
+      },
+      "BadRequestPlaintext": {
+        "description": "Plaintext Bad Request (non-GET on /query, unreadable body, malformed bulk request, or invalid endpoint invocation).",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "Bad Request"
+          }
+        }
+      },
+      "MethodNotAllowed": {
+        "description": "Unsupported HTTP method for this endpoint (non-GET on /, /stats, /metrics, /exists/<key>; non-POST on /bulk/*; or an unsupported verb on key-value endpoints).",
+        "content": {
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "Method Not Allowed"
+          }
+        }
+      }
+    }
+  }
+}

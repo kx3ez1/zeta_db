@@ -1,0 +1,24 @@
+# Build directory
+build/
+bin/
+
+# Temporary WAL files and logs
+*.wal
+*.log
+*.tmp
+benchmark_results.json
+test_key_benchmark_wal.log
+
+# C/C++ object files and executables
+*.o
+*.so
+*.a
+*.dylib
+
+# IDE & OS metadata
+.DS_Store
+.vscode/
+.idea/
+
+# Local security/bug audit notes
+vulns.md
